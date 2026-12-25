@@ -6,15 +6,16 @@ from game import Game
 
 load_dotenv()
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+)
 log = logging.getLogger("senpai-catcher")
 
 TOKEN = os.getenv("RUBIKA_BOT_TOKEN", "").strip()
 
 if not TOKEN:
-    raise SystemExit(
-        "RUBIKA_BOT_TOKEN is missing. Add your token to environment variables."
-    )
+    raise SystemExit("RUBIKA_BOT_TOKEN is missing.")
 
 OWNER = "ℒ•Mohammad Hossein•ℒ"
 
@@ -34,45 +35,36 @@ WELCOME = f"""🎴 به Senpai Catcher روبیکا خوش اومدی!
 سازنده: {OWNER}"""
 
 
-def get_value(obj, *names):
-    for name in names:
-        if isinstance(obj, dict):
-            value = obj.get(name)
-        else:
-            value = getattr(obj, name, None)
-
-        if value is not None:
-            return value
-
-    return None
-
-
 @app.on_update(filters.private)
-async def handle_message(client, message):
+async def handle_message(client, update):
     try:
-        text = get_value(message, "text", "message", "body") or ""
-        text = str(text).strip()
+        log.info(
+            "Update received: type=%s chat_id=%s",
+            update.type,
+            update.chat_id
+        )
+
+        message = update.new_message
+
+        if message is None:
+            log.info("No new message in this update.")
+            return
+
+        text = (message.text or "").strip()
 
         if not text:
             return
 
-        # شناسه واقعی فرستنده
-        user_id = str(
-            get_value(message, "author_guid") or "unknown"
-        )
-
-        name = str(
-            get_value(message, "author_title", "first_name", "name")
-            or "بازیکن"
-        )
+        user_id = str(message.sender_id or "unknown")
+        name = "بازیکن"
 
         low = text.lower()
 
         if low in ("/start", "start", "شروع", "سلام"):
-            await message.reply(WELCOME)
+            response = WELCOME
 
         elif low in ("/help", "help", "راهنما"):
-            await message.reply(
+            response = (
                 "📌 راهنمای بازی\n\n"
                 "catch یا شکار: پیدا کردن شخصیت تصادفی\n"
                 "profile: مشاهده پروفایل و مجموعه\n"
@@ -86,7 +78,7 @@ async def handle_message(client, message):
         elif low in ("catch", "/catch", "شکار", "/شکار"):
             character, coins = game.catch(user_id, name)
 
-            await message.reply(
+            response = (
                 "✨ یک شخصیت پیدا کردی!\n\n"
                 f"🎭 {character['name']}\n"
                 f"📺 انیمه: {character['anime']}\n"
@@ -107,39 +99,34 @@ async def handle_message(client, message):
             ]
 
             lines.extend(
-                [
-                    f"• {item['name']} — {item['rarity']} ×{item['count']}"
-                    for item in profile["characters"][:25]
-                ]
+                f"• {item['name']} — {item['rarity']} ×{item['count']}"
+                for item in profile["characters"][:25]
             )
 
             if not profile["characters"]:
-                lines.append(
-                    "هنوز شخصیتی نداری؛ با catch شروع کن!"
-                )
+                lines.append("هنوز شخصیتی نداری؛ با catch شروع کن!")
 
-            await message.reply("\n".join(lines))
+            response = "\n".join(lines)
 
         elif low in ("/dex", "dex", "شخصیت‌ها", "شخصیت ها"):
-            await message.reply(game.dex_text())
+            response = game.dex_text()
 
         elif low in ("/top", "top", "رتبه", "رتبه‌بندی"):
-            await message.reply(game.leaderboard())
+            response = game.leaderboard()
 
         else:
-            await message.reply(
-                "دستور رو متوجه نشدم. برای راهنما /help رو بفرست."
-            )
+            response = "دستور رو متوجه نشدم. برای راهنما /help رو بفرست."
+
+        await update.reply(response)
+        log.info("Reply sent successfully.")
 
     except Exception:
         log.exception("Update handling failed")
 
         try:
-            await message.reply(
-                "مشکلی پیش اومد. کمی بعد دوباره امتحان کن."
-            )
+            await update.reply("مشکلی پیش اومد. کمی بعد دوباره امتحان کن.")
         except Exception:
-            pass
+            log.exception("Could not send error reply.")
 
 
 if __name__ == "__main__":
